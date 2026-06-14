@@ -1,0 +1,301 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mode Offline - Game</title>
+    <style>
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            user-select: none;
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: #1a202c;
+            color: #ffffff;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            height: 100vh;
+            overflow: hidden;
+        }
+        /* Mengunci ukuran layar max 480px agar konsisten dengan aplikasi React Anda */
+        .game-container {
+            width: 100%;
+            max-width: 480px;
+            height: 100%;
+            background-color: #2d3748;
+            position: relative;
+            overflow: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+        .header {
+            padding: 15px;
+            background-color: #4a5568;
+            text-align: center;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.2);
+            z-index: 10;
+        }
+        .header h1 {
+            font-size: 16px;
+            margin-bottom: 5px;
+            color: #f6e05e;
+        }
+        .header p {
+            font-size: 12px;
+            color: #cbd5e0;
+        }
+        .scoreboard {
+            display: flex;
+            justify-content: space-around;
+            padding: 10px;
+            background-color: #1a202c;
+            font-size: 14px;
+            font-weight: bold;
+        }
+        /* Area Bermain */
+        #game-area {
+            flex: 1;
+            position: relative;
+            background-color: #2d3748;
+            width: 100%;
+        }
+        /* Keranjang Pemain */
+        #basket {
+            width: 70px;
+            height: 15px;
+            background-color: #3182ce;
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            border-radius: 10px;
+            box-shadow: 0 0 8px #4299e1;
+        }
+        /* Objek Jatuh */
+        .falling-object {
+            width: 20px;
+            height: 20px;
+            background-color: #e53e3e;
+            position: absolute;
+            top: -20px;
+            border-radius: 4px;
+            box-shadow: 0 0 6px #f56565;
+        }
+        /* Kontrol Sentuh Bawah */
+        .controls {
+            display: flex;
+            height: 80px;
+            background-color: #4a5568;
+            z-index: 10;
+        }
+        .btn {
+            flex: 1;
+            border: none;
+            background-color: #4a5568;
+            color: white;
+            font-size: 24px;
+            font-weight: bold;
+            outline: none;
+        }
+        .btn:active {
+            background-color: #718096;
+        }
+        .btn-left {
+            border-right: 1px solid #2d3748;
+        }
+        /* Overlay Game Over / Start */
+        .overlay {
+            position: absolute;
+            inset: 0;
+            background-color: rgba(26, 32, 44, 0.9);
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            z-index: 20;
+            padding: 20px;
+            text-align: center;
+        }
+        .overlay h2 {
+            margin-bottom: 15px;
+            color: #e53e3e;
+        }
+        .overlay button {
+            padding: 10px 20px;
+            background-color: #3182ce;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            font-size: 14px;
+            font-weight: bold;
+            cursor: pointer;
+            margin-top: 15px;
+        }
+        .hidden {
+            display: none !important;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="game-container">
+        <div class="header">
+            <h1>Koneksi Internet Terputus 🌐</h1>
+            <p>Sambil menunggu jaringan kembali, yuk main game sebentar!</p>
+        </div>
+
+        <div class="scoreboard">
+            <div>Skor: <span id="score">0</span></div>
+            <div>Nyawa: <span id="lives">3</span></div>
+        </div>
+
+        <div id="game-area">
+            <div id="basket"></div>
+            
+            <div id="game-overlay" class="overlay">
+                <h2 id="overlay-title">Tangkap Kotak Jatuh!</h2>
+                <p id="overlay-desc">Gunakan tombol di bawah untuk menggeser keranjang biru.</p>
+                <button id="start-btn">Mulai Bermain</button>
+            </div>
+        </div>
+
+        <div class="controls">
+            <button class="btn btn-left" id="left-btn">◀</button>
+            <button class="btn" id="right-btn">▶</button>
+        </div>
+    </div>
+
+    <script>
+        // Cek berkala apakah internet sudah kembali online
+        window.addEventListener('online', () => {
+            // Jika kembali online, arahkan balik ke aplikasi utama (Halaman Beranda)
+            window.location.href = '/';
+        });
+
+        const gameArea = document.getElementById('game-area');
+        const basket = document.getElementById('basket');
+        const scoreEl = document.getElementById('score');
+        const livesEl = document.getElementById('lives');
+        const overlay = document.getElementById('game-overlay');
+        const overlayTitle = document.getElementById('overlay-title');
+        const overlayDesc = document.getElementById('overlay-desc');
+        const startBtn = document.getElementById('start-btn');
+        const leftBtn = document.getElementById('left-btn');
+        const rightBtn = document.getElementById('right-btn');
+
+        let score = 0;
+        let lives = 3;
+        let basketX = 50; // posisi persen (0 - 100)
+        let gameInterval;
+        let objectInterval;
+        let isPlaying = false;
+        const basketSpeed = 8; // Kecepatan geser keranjang
+
+        // Gerakkan keranjang menggunakan tombol virtual (Mobile Friendly)
+        leftBtn.addEventListener('click', () => moveBasket(-basketSpeed));
+        rightBtn.addEventListener('click', () => moveBasket(basketSpeed));
+
+        // Dukungan keyboard jika diuji via laptop developer
+        document.addEventListener('keydown', (e) => {
+            if (!isPlaying) return;
+            if (e.key === 'ArrowLeft') moveBasket(-basketSpeed);
+            if (e.key === 'ArrowRight') moveBasket(basketSpeed);
+        });
+
+        function moveBasket(amount) {
+            basketX += amount;
+            if (basketX < 5) basketX = 5;
+            if (basketX > 95) basketX = 95;
+            basket.style.left = `${basketX}%`;
+        }
+
+        function startGame() {
+            score = 0;
+            lives = 3;
+            isPlaying = true;
+            scoreEl.textContent = score;
+            livesEl.textContent = lives;
+            overlay.classList.add('hidden');
+            
+            // Hapus objek sisa jika ada
+            document.querySelectorAll('.falling-object').forEach(el => el.remove());
+
+            // Loop utama untuk membuat objek jatuh
+            objectInterval = setInterval(createFallingObject, 1200);
+        }
+
+        function createFallingObject() {
+            if (!isPlaying) return;
+
+            const obj = document.createElement('div');
+            obj.classList.add('falling-object');
+            
+            // Posisi acak horizontal (persentase)
+            const randomX = Math.floor(Math.random() * 90) + 5;
+            obj.style.left = `${randomX}%`;
+            obj.style.top = '0px';
+            gameArea.appendChild(obj);
+
+            let objY = 0;
+            const fallSpeed = Math.min(3 + (score * 0.2), 8); // Makin tinggi skor, makin cepat jatuh
+
+            const fallInterval = setInterval(() => {
+                if (!isPlaying) {
+                    clearInterval(fallInterval);
+                    obj.remove();
+                    return;
+                }
+
+                objY += fallSpeed;
+                obj.style.top = `${objY}px`;
+
+                const areaHeight = gameArea.clientHeight;
+                const basketTop = basket.offsetTop;
+
+                // Deteksi Tabrakan (Kotak masuk ke keranjang)
+                if (objY >= basketTop - 20 && objY <= basketTop) {
+                    const objLeft = obj.offsetLeft;
+                    const basketLeft = basket.offsetLeft;
+                    const basketWidth = basket.offsetWidth;
+
+                    if (objLeft >= basketLeft - 10 && objLeft <= basketLeft + basketWidth) {
+                        score += 10;
+                        scoreEl.textContent = score;
+                        clearInterval(fallInterval);
+                        obj.remove();
+                        return;
+                    }
+                }
+
+                // Kondisi jika objek lolos ke bawah layar
+                if (objY >= areaHeight) {
+                    clearInterval(fallInterval);
+                    obj.remove();
+                    lives--;
+                    livesEl.textContent = lives;
+
+                    if (lives <= 0) {
+                        endGame();
+                    }
+                }
+            }, 20);
+        }
+
+        function endGame() {
+            isPlaying = false;
+            clearInterval(objectInterval);
+            overlayTitle.textContent = "Game Over! 🕹️";
+            overlayDesc.textContent = `Skor akhir Anda: ${score} poin. Tetap santai, aplikasi akan otomatis memuat ulang saat internet Anda terhubung kembali.`;
+            startBtn.textContent = "Main Lagi";
+            overlay.classList.remove('hidden');
+        }
+
+        startBtn.addEventListener('click', startGame);
+    </script>
+</body>
+</html>
